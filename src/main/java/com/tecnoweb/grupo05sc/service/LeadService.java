@@ -5,6 +5,7 @@ import com.tecnoweb.grupo05sc.command.CommandResult;
 import com.tecnoweb.grupo05sc.command.ParsedCommand;
 import com.tecnoweb.grupo05sc.config.Config;
 import com.tecnoweb.grupo05sc.dao.LeadDao;
+import com.tecnoweb.grupo05sc.security.SecurityContext;
 import com.tecnoweb.grupo05sc.security.UsuarioAuth;
 import com.tecnoweb.grupo05sc.view.HtmlTemplate;
 import java.util.ArrayList;
@@ -41,6 +42,9 @@ public final class LeadService {
      * Permite dar de alta a un interesado en el sistema y ubicarlo en la Bolsa Comun.
      */
     public CommandResult registrarProspecto(UsuarioAuth auth, ParsedCommand cmd) throws Exception {
+        // Control de Acceso RBAC: Exclusivo para Administrador
+        SecurityContext.validarAdmin(auth);
+
         if (cmd.paramCount() < 2) {
             throw new CommandException(
                 "Parametros insuficientes. Se requiere como minimo el nombre y telefono del prospecto.",

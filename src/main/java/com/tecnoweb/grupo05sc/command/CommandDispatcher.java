@@ -218,7 +218,7 @@ public final class CommandDispatcher {
         rows.add(new String[]{"USUARIOS", "TOGGLEROUNDROBIN", "[\"id_vendedor\"]", "Incluye o excluye vendedor del reparto automatico"});
 
         // 3. CAPTACION Y OFERTA ACADEMICA
-        rows.add(new String[]{"PROSPECTOS", "REGISTRARPROSPECTO", "[\"nom\",\"telf\",\"mail\",\"origen\",\"prof\"]", "Registra un nuevo prospecto en etapa 'Nuevo'"});
+        rows.add(new String[]{"PROSPECTOS", "REGISTRARPROSPECTO", "[\"nom\",\"telf\",\"mail\",\"origen\",\"prof\"]", "Registra un nuevo prospecto en etapa 'Nuevo' (Solo Admin)"});
         rows.add(new String[]{"OFERTA", "LISTAROFERTA", "[]", "Catalogo oficial de programas y modulos ofertados"});
         rows.add(new String[]{"OFERTA", "VINCULARINTERES", "[\"id_lead\",\"tipo\",\"id_ext\",\"curso\"]", "Vincula interes academico (programa o modulo)"});
         rows.add(new String[]{"OFERTA", "LISTARINTERESES", "[\"id_lead\"]", "Lista los intereses academicos de un prospecto"});
@@ -285,7 +285,7 @@ public final class CommandDispatcher {
             case "REGISTRARPROSPECTO":
                 info = "<p><b>Comando:</b> REGISTRARPROSPECTO</p>" +
                        "<p><b>Sintaxis:</b> <code>REGISTRARPROSPECTO[\"nombre\", \"telefono\", \"correo\", \"origen\", \"profesion\"]</code></p>" +
-                       "<p><b>Roles permitidos:</b> Administrador, Coordinador, Vendedor, Invitado</p>" +
+                       "<p><b>Roles permitidos:</b> Administrador</p>" +
                        "<p><b>Validaciones:</b> Telefono de 7 u 8 digitos (celulares inician con 6 o 7). Canal de origen validado contra catalogo.</p>" +
                        "<p><b>Ejemplo:</b> <code>REGISTRARPROSPECTO[\"Carlos Andres\", \"70012345\", \"carlos@gmail.com\", \"Facebook\", \"Ingenieria de Sistemas\"]</code></p>" +
                        "<p><b>Descripcion:</b> Da de alta un prospecto en etapa 1 (Nuevo) y lo coloca en la Bolsa Comun sin vendedor asignado.</p>";
