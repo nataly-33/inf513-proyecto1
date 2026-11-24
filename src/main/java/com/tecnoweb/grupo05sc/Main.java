@@ -70,7 +70,7 @@ public class Main {
                             continue;
                         }
 
-                        // FASE 2: INTERPRETACION Y EJECUCION DEL COMANDO
+                        // FASE 2: INTERPRETACION Y EJECUCION DEL COMANDO (Auditoria automatica en access.log y error.log)
                         CommandResult result = dispatcher.dispatch(msg.getFrom(), msg.getSubject());
 
                         // FASE 3: ENVIO DE RESPUESTA VIA SMTP

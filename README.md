@@ -65,17 +65,50 @@ El sistema implementa un demonio de servidor en Java SE puro que interactúa med
 
 ---
 
-## Estrategia de Monitoreo en Doble Terminal
+## Estrategia de Auditoría y Logging (Requisito Oficial INF513)
 
-Para evitar la saturación de la consola durante la defensa y al mismo tiempo disponer de la evidencia de sockets de bajo nivel requerida por el docente:
+El sistema genera y mantiene automáticamente tres archivos de registro local en la carpeta `logs/` para auditoría técnica en tiempo real durante la defensa:
 
-* **Terminal 1 (Consola Principal / Ejecución Limpia):**
-  Muestra únicamente eventos operacionales ejecutivos (correo recibido, comando procesado, respuesta entregada).
-* **Terminal 2 (Auditoría de Sockets en Vivo):**
-  Muestra en tiempo real cada comando `C:` y respuesta `S :` del diálogo de red leyendo el log:
+* **`logs/access.log` (Auditoría Operacional):**
+  Registra cada correo recibido y procesado, indicando fecha/hora, remitente, comando extraído y estado final (`SUCCESS` o `ERROR`).
+  ```bash
+  tail -f logs/access.log
+  ```
+* **`logs/error.log` (Auditoría de Errores y Excepciones):**
+  Registra cualquier comando con sintaxis incorrecta, parámetros inválidos, violaciones de permisos RBAC y excepciones de base de datos SQL con su traza.
+  ```bash
+  tail -f logs/error.log
+  ```
+* **`logs/socket_traffic.log` (Auditoría de Protocolos TCP de Bajo Nivel):**
+  Registra byte a byte el diálogo de sockets TCP para POP3 (puerto 110) y SMTP (puerto 25), detallando comandos `C:` y respuestas `S:`.
   ```bash
   tail -f logs/socket_traffic.log
   ```
+
+---
+
+## Diagrama de Ciclo de Vida y Flujo Operativo
+
+```
+[ Cliente / Remitente ]
+       │ (Envía correo con comando en el Asunto: COMANDO["param1", ...])
+       ▼
+[ Servidor de Correo: mail.tecnoweb.org.bo (Puerto 110 POP3) ]
+       │ (Descarga mensaje sin procesar vía Sockets puros)
+       ▼
+[ Módulo Parser & Normalizador ]
+       ├── (Sintaxis Inválida) ──────► Registra en error.log ──► [ SMTP: Correo de Error ]
+       │ (Sintaxis Válida)
+       ▼
+[ Control de Acceso RBAC ]
+       ├── (Remitente no autorizado) ─► Registra en error.log ──► [ SMTP: Error 403 Forbidden ]
+       │ (Autorizado)
+       ▼
+[ Capa de Negocio & Base de Datos (PostgreSQL) ]
+       │ (Prepared Statements parametrizados)
+       ├── (Error SQL / Lógica) ──────► Registra en error.log ──► [ SMTP: Error Detallado ]
+       └── (Operación Exitosa) ───────► Registra en access.log ─► [ SMTP: Respuesta HTML Formateada ]
+```
 
 ---
 
@@ -87,42 +120,32 @@ INF513_P1/
 ├── lib/
 │   └── postgresql.jar                         # Driver JDBC de PostgreSQL
 ├── bin/                                       # Clases compiladas (.class)
+├── db/
+│   └── seeder_crm_educativo.sql               # DDL y DML oficial (Tablas y 5 prospectos en etapas)
 ├── logs/
-│   └── socket_traffic.log                     # Registro en vivo de tráfico C: y S :
+│   ├── access.log                             # Auditoría de correos procesados y estados
+│   ├── error.log                              # Registro de excepciones y comandos fallidos
+│   └── socket_traffic.log                     # Registro de sockets TCP (C: y S:)
 ├── docs/
 │   ├── FLUJO_DEFENSA_15MIN.md                 # Guion del flujo comercial de 15 minutos
 │   ├── ANEXO_CATALOGO_COMANDOS_OFICIALES.md   # Catálogo de los 42 comandos para anexos
 │   ├── GUIA_CONTRA_ERRORES_Y_DEFENSA_ORAL.md  # Respuestas ante trampas y contingencias
-│   ├── EXPLICACION_LINEA_A_LINEA_CODIGO_1P.md # Explicación línea a línea de las clases
-│   └── GUIA_PASO_A_PASO_CU1_GESTION_USUARIOS.md # Pruebas detalladas de CU1
+│   ├── GUIA_DISENO_Y_PLANTILLAS_HTML.md       # Explicación de diseño y estilos HTML
+│   ├── LINEA_A_LINEA_POP_SMTP.md              # Explicación línea a línea de sockets
+│   └── ESTRUCTURA_Y_DISENO_FISICO_BASE_DATOS.md # Diagrama y diccionario de datos
 └── src/
     ├── main/java/com/tecnoweb/grupo05sc/
     │   ├── Main.java                          # Demonio servidor en bucle continuo
-    │   ├── config/
-    │   │   ├── Config.java                    # Cargador nativo de .env
-    │   │   └── DatabaseConnection.java        # Gestor de conexiones JDBC y cierres seguros
-    │   ├── mail/
-    │   │   ├── MailMessage.java               # DTO de mensaje recibido
-    │   │   ├── POP3Listener.java              # Lector sockets puerto 110 (RFC 1939)
-    │   │   ├── SMTPSender.java                # Emisor sockets puerto 25 (RFC 5321)
-    │   │   └── SocketLogger.java              # Logger para estrategia de doble terminal
-    │   ├── command/
-    │   │   ├── CommandParser.java             # Analizador léxico y regex
-    │   │   ├── ParsedCommand.java             # Objeto comando parseado
-    │   │   ├── CommandResult.java             # Resultado empaquetado para SMTP
-    │   │   ├── CommandException.java          # Excepciones semánticas con sugerencias
-    │   │   └── CommandDispatcher.java         # Enrutador central con Levenshtein
-    │   ├── security/
-    │   │   ├── UsuarioAuth.java               # DTO de usuario autenticado
-    │   │   └── SecurityContext.java           # Control de Acceso Basado en Roles (RBAC)
-    │   ├── view/
-    │   │   └── HtmlTemplate.java              # Plantillas HTML sobrias (Estilo UNEXO)
-    │   ├── dao/
-    │   │   └── UsuarioDao.java                # DAO de PostgreSQL para CU1
-    │   └── service/
-    │       └── UsuarioService.java            # Lógica de negocio de CU1
+    │   ├── config/                            # Configuración .env y conexiones JDBC
+    │   ├── mail/                              # Sockets TCP puros (POP3, SMTP, Logging)
+    │   ├── command/                           # Parser sintáctico, normalizador y dispatcher
+    │   ├── security/                          # Contexto de autenticación y RBAC
+    │   ├── view/                              # Motor de plantillas HTML corporativas
+    │   ├── dao/                               # DAOs con Prepared Statements
+    │   └── service/                           # Lógica de negocio de los 8 Casos de Uso
     └── test/java/com/tecnoweb/grupo05sc/
-        └── TestRunner.java                    # Batería automatizada de 18 pruebas unitarias
+        ├── TestRunner.java                    # Batería de pruebas automatizadas
+        └── TestProduccionLimpia.java          # Verificación en producción limpia sin usuarios dummy
 ```
 
 ---

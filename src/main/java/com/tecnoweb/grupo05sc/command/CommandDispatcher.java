@@ -2,6 +2,7 @@ package com.tecnoweb.grupo05sc.command;
 
 import com.tecnoweb.grupo05sc.config.Config;
 import com.tecnoweb.grupo05sc.config.DatabaseConnection;
+import com.tecnoweb.grupo05sc.mail.SocketLogger;
 import com.tecnoweb.grupo05sc.security.SecurityContext;
 import com.tecnoweb.grupo05sc.security.UsuarioAuth;
 import com.tecnoweb.grupo05sc.service.UsuarioService;
@@ -46,105 +47,18 @@ public final class CommandDispatcher {
 
     public CommandResult dispatch(String fromEmail, String subject) {
         String cleanSubject = (subject != null) ? subject.trim() : "";
+        CommandResult result;
 
         try {
             ParsedCommand cmd = CommandParser.parse(cleanSubject);
             System.out.println(">>> [DISPATCHER] Procesando comando: " + cmd.getName() + " con " + cmd.paramCount() + " parametros. Emisor: " + fromEmail);
-
-            switch (cmd.getName()) {
-                // =============================================================
-                // 1. COMANDOS GENERALES Y AYUDA (HELP, QUIENSOY)
-                // =============================================================
-                case "HELP":
-                case "AYUDA":
-                    return handleHelp(cmd, fromEmail);
-
-                case "QUIENSOY":
-                    return handleQuienSoy(fromEmail);
-
-                // =============================================================
-                // 2. CASOS DE USO CRM EDUCATIVO (Delegacion modular)
-                // =============================================================
-
-                // CU1: Gestion de Usuarios (Nataly)
-                case "LISTARUSUARIOS":
-                case "BUSCARUSUARIO":
-                case "CREARUSUARIO":
-                case "MODIFICARUSUARIO":
-                case "TOGGLEUSUARIO":
-                case "TOGGLEROUNDROBIN":
-                    return handleModuloUsuarios(cmd, fromEmail);
-
-                // Modulo: Captacion de Leads y Oferta
-                case "REGISTRARPROSPECTO":
-                case "VINCULARINTERES":
-                case "LISTARINTERESES":
-                case "LISTARORIGENES":
-                case "LISTARPROFESIONES":
-                case "LISTAROFERTA":
-                    return handleModuloCaptacion(cmd, fromEmail);
-
-                // Modulo: Asignacion de Leads
-                case "BOLSACOMUN":
-                case "ASIGNARMANUAL":
-                case "EJECUTARROUNDROBIN":
-                case "TRANSFERIRLEAD":
-                case "HISTORIALASIGNACIONES":
-                    return handleModuloAsignacion(cmd, fromEmail);
-
-                // Modulo: Embudo de Ventas Kanban
-                case "VERKANBAN":
-                case "VEREMBUDO":
-                case "LEADSETAPA":
-                case "MOVERETAPA":
-                case "MISLEADS":
-                    return handleModuloKanban(cmd, fromEmail);
-
-                // Modulo: Motivos de Perdida
-                case "LISTARMOTIVOSPERDIDA":
-                case "MARCARPERDIDO":
-                case "LISTARPERDIDOS":
-                    return handleModuloPerdida(cmd, fromEmail);
-
-                // Modulo: Pagos y Matricula
-                case "REGISTRARCOMPROBANTE":
-                case "PAGOSPENDIENTES":
-                case "APROBARPAGO":
-                case "RECHAZARPAGO":
-                case "COMPLETARDATOSALUMNO":
-                case "CONVERTIRAMATRICULA":
-                    return handleModuloMatricula(cmd, fromEmail);
-
-                // Modulo: Bitacora y Recordatorios
-                case "VERBITACORA":
-                case "AGREGARNOTA":
-                case "CREARRECORDATORIO":
-                case "MISRECORDATORIOS":
-                case "COMPLETARRECORDATORIO":
-                    return handleModuloBitacora(cmd, fromEmail);
-
-                // Modulo: Reportes y Estadisticas
-                case "REPORTEEMBUDO":
-                case "REPORTECONVERSION":
-                case "REPORTEORIGENES":
-                case "REPORTEMOTIVOSPERDIDA":
-                case "DASHBOARDVENDEDOR":
-                    return handleModuloReportes(cmd, fromEmail);
-
-                default: {
-                    String sugerencia = sugerirComandoCercano(cmd.getName());
-                    String mensaje = "El comando '" + cmd.getName() + "' no existe en el sistema.";
-                    String ayuda = (sugerencia != null)
-                        ? "Quizas quiso decir: " + sugerencia + "[]? Envie HELP[\"" + sugerencia + "\"] para ver su formato."
-                        : "Envie HELP[] en el asunto para consultar la lista completa de comandos.";
-                    throw new CommandException(mensaje, ayuda);
-                }
-            }
+            result = executeCommand(cmd, fromEmail);
 
         } catch (CommandException e) {
             String respSubject = Config.SUBJECT_PREFIX + " Error en comando: " + cleanSubject;
             String errorHtml = HtmlTemplate.errorCard(e.getMessage(), e.getHelpTip());
-            return CommandResult.error(respSubject, errorHtml);
+            SocketLogger.logError("Error sintáctico/semántico en comando '" + cleanSubject + "' de " + fromEmail + ": " + e.getMessage());
+            result = CommandResult.error(respSubject, errorHtml);
 
         } catch (Exception e) {
             boolean esErrorBD = (e instanceof java.sql.SQLException) ||
@@ -153,22 +67,120 @@ public final class CommandDispatcher {
 
             if (esErrorBD) {
                 System.err.println(">>> [ALERTA DB] Fallo de comunicacion con PostgreSQL: " + e.getMessage());
+                SocketLogger.logError("Fallo de comunicación con PostgreSQL al procesar '" + cleanSubject + "' de " + fromEmail + ": " + e.getMessage(), e);
                 String respSubject = Config.SUBJECT_PREFIX + " Servicio no disponible temporalmente";
                 String errorHtml = HtmlTemplate.errorCard(
                     "El servidor de base de datos PostgreSQL no se encuentra disponible temporalmente.",
                     "El servicio se restablecera de forma automatica en cuanto la base de datos vuelva a estar en linea. El servidor demonio continua activo sin necesidad de reiniciarlo."
                 );
-                return CommandResult.error(respSubject, errorHtml);
+                result = CommandResult.error(respSubject, errorHtml);
+            } else {
+                System.err.println("[ERROR NO CONTROLADO] " + e.getMessage());
+                e.printStackTrace();
+                SocketLogger.logError("Error no controlado al procesar '" + cleanSubject + "' de " + fromEmail + ": " + e.getMessage(), e);
+                String respSubject = Config.SUBJECT_PREFIX + " Error de servidor";
+                String errorHtml = HtmlTemplate.errorCard(
+                    "Ocurrio un error inesperado al procesar la solicitud: " + e.getMessage(),
+                    "Verifique los parametros enviados o contacte al administrador del sistema."
+                );
+                result = CommandResult.error(respSubject, errorHtml);
             }
+        }
 
-            System.err.println("[ERROR NO CONTROLADO] " + e.getMessage());
-            e.printStackTrace();
-            String respSubject = Config.SUBJECT_PREFIX + " Error de servidor";
-            String errorHtml = HtmlTemplate.errorCard(
-                "Ocurrio un error inesperado al procesar la solicitud: " + e.getMessage(),
-                "Verifique los parametros enviados o contacte al administrador del sistema."
-            );
-            return CommandResult.error(respSubject, errorHtml);
+        // REGISTRO DE AUDITORIA EN access.log (Requisito INF513 Seccion 5)
+        SocketLogger.access(fromEmail, cleanSubject, result.isSuccess(), result.getSubject());
+        return result;
+    }
+
+    private CommandResult executeCommand(ParsedCommand cmd, String fromEmail) throws Exception {
+        switch (cmd.getName()) {
+            // =============================================================
+            // 1. COMANDOS GENERALES Y AYUDA (HELP, QUIENSOY)
+            // =============================================================
+            case "HELP":
+            case "AYUDA":
+                return handleHelp(cmd, fromEmail);
+
+            case "QUIENSOY":
+                return handleQuienSoy(fromEmail);
+
+            // =============================================================
+            // 2. CASOS DE USO CRM EDUCATIVO (Delegacion modular)
+            // =============================================================
+
+            // CU1: Gestion de Usuarios (Nataly)
+            case "LISTARUSUARIOS":
+            case "BUSCARUSUARIO":
+            case "CREARUSUARIO":
+            case "MODIFICARUSUARIO":
+            case "TOGGLEUSUARIO":
+            case "TOGGLEROUNDROBIN":
+                return handleModuloUsuarios(cmd, fromEmail);
+
+            // Modulo: Captacion de Leads y Oferta
+            case "REGISTRARPROSPECTO":
+            case "VINCULARINTERES":
+            case "LISTARINTERESES":
+            case "LISTARORIGENES":
+            case "LISTARPROFESIONES":
+            case "LISTAROFERTA":
+                return handleModuloCaptacion(cmd, fromEmail);
+
+            // Modulo: Asignacion de Leads
+            case "BOLSACOMUN":
+            case "ASIGNARMANUAL":
+            case "EJECUTARROUNDROBIN":
+            case "TRANSFERIRLEAD":
+            case "HISTORIALASIGNACIONES":
+                return handleModuloAsignacion(cmd, fromEmail);
+
+            // Modulo: Embudo de Ventas Kanban
+            case "VERKANBAN":
+            case "VEREMBUDO":
+            case "LEADSETAPA":
+            case "MOVERETAPA":
+            case "MISLEADS":
+                return handleModuloKanban(cmd, fromEmail);
+
+            // Modulo: Motivos de Perdida
+            case "LISTARMOTIVOSPERDIDA":
+            case "MARCARPERDIDO":
+            case "LISTARPERDIDOS":
+                return handleModuloPerdida(cmd, fromEmail);
+
+            // Modulo: Pagos y Matricula
+            case "REGISTRARCOMPROBANTE":
+            case "PAGOSPENDIENTES":
+            case "APROBARPAGO":
+            case "RECHAZARPAGO":
+            case "COMPLETARDATOSALUMNO":
+            case "CONVERTIRAMATRICULA":
+                return handleModuloMatricula(cmd, fromEmail);
+
+            // Modulo: Bitacora y Recordatorios
+            case "VERBITACORA":
+            case "AGREGARNOTA":
+            case "CREARRECORDATORIO":
+            case "MISRECORDATORIOS":
+            case "COMPLETARRECORDATORIO":
+                return handleModuloBitacora(cmd, fromEmail);
+
+            // Modulo: Reportes y Estadisticas
+            case "REPORTEEMBUDO":
+            case "REPORTECONVERSION":
+            case "REPORTEORIGENES":
+            case "REPORTEMOTIVOSPERDIDA":
+            case "DASHBOARDVENDEDOR":
+                return handleModuloReportes(cmd, fromEmail);
+
+            default: {
+                String sugerencia = sugerirComandoCercano(cmd.getName());
+                String mensaje = "El comando '" + cmd.getName() + "' no existe en el sistema.";
+                String ayuda = (sugerencia != null)
+                    ? "Quizas quiso decir: " + sugerencia + "[]? Envie HELP[\"" + sugerencia + "\"] para ver su formato."
+                    : "Envie HELP[] en el asunto para consultar la lista completa de comandos.";
+                throw new CommandException(mensaje, ayuda);
+            }
         }
     }
 
