@@ -267,6 +267,99 @@ En el backend de Laravel (FormRequests) y en JavaScript (Vue/Blade):
 
 ---
 
+## 🔄 6. Flujo Comercial Completo: De Prospecto a Alumno Matriculado (User Journey en la Web)
+
+El flujo comercial que defendimos con éxito en el 1P mediante comandos de correo debe replicarse paso a paso en la interfaz web de Laravel/Vue. Este es el **recorrido de negocio de punta a punta (End-to-End)**:
+
+```mermaid
+flowchart TD
+    A["1. Login / Autenticación RBAC"] --> B["2. Consulta de Oferta y Catálogos"]
+    B --> C["3. Formulario Captación (Lead nace en Etapa 1: Bolsa Común)"]
+    C --> D["4. Ficha del Lead: Vincular Oferta Académica"]
+    D --> E{"5. Asignación Comercial"}
+    E -->|Manual desde Bolsa| E1["Asignar Vendedor (id_vendedor)"]
+    E -->|Algoritmo Batch| E2["Round-Robin Automático"]
+    E1 --> F["6. Lead pasa a Etapa 2 (En Contacto)"]
+    E2 --> F
+    F --> G["7. Seguimiento en Tablero Kanban (Etapa 3) + Notas en Bitácora + Recordatorios"]
+    G --> H["8. Avance a Etapa 4 (Promesa de Pago)"]
+    H --> I["9. Módulo Tesorería: Cargar Comprobante Bancario (Estado: PENDIENTE)"]
+    I --> J{"10. Revisión Contable por Admin/Coord"}
+    J -->|Aprobar| K["Comprobante APROBADO"]
+    J -->|Rechazar| J1["Comprobante RECHAZADO (con motivo)"]
+    K --> L["11. Formulario Matrícula: Registrar CI, Fecha Nac., Ciudad"]
+    L --> M["12. Cierre Ganado: Mover a Etapa 5 (Matriculado) + Generar Constancia"]
+    G -.->|Camino Alternativo de Descarte| N["Modal Marcar Perdido: Motivo catálogo + justificación"]
+    N --> O["Cierre Perdido: Mover a Etapa 6 (Perdido)"]
+    M --> P["13. Auditoría Gerencial: Dashboards y Métricas en Tiempo Real"]
+    O --> P
+```
+
+### Paso a Paso Detallado para la Implementación Web:
+
+1. **Paso 1: Autenticación y Control de Acceso (RBAC):**
+   * Login por correo institucional y contraseña (valida contra `password_hash`).
+   * *Menús dinámicos según rol:*
+     * **Administrador (Rol 1):** Acceso total (CRUD de usuarios, reasignación, tesorería, reportes ejecutivos).
+     * **Coordinador (Rol 2):** Vista global del embudo comercial, reasignación de cartera y aprobación de comprobantes.
+     * **Vendedor (Rol 3):** Vista filtrada a "Mis Leads", su propio tablero Kanban, timeline de notas y agenda de recordatorios comerciales.
+2. **Paso 2: Consulta de Oferta y Catálogos:**
+   * Pantalla pública o interna con el catálogo de postgrados (Diplomados y Maestrías), mostrando arancel en Bs, duración y código oficial.
+3. **Paso 3: Captación de un Nuevo Prospecto:**
+   * Formulario modal en la web: Nombre completo, Teléfono boliviano (7/8 dígitos), Correo, Origen (select de `origenes_lead`) y Profesión (select de `profesiones`).
+   * Al guardar, el backend asigna: `id_etapa = 1` ("Nuevo") e `id_vendedor = NULL`. El prospecto aparece en la **Bolsa Común**.
+4. **Paso 4: Ficha del Lead y Vinculación de Interés Académico:**
+   * Al abrir la ficha del lead, botón "Vincular Programa / Módulo".
+   * Guarda en `lead_interes` el tipo de oferta, IDs y el nombre congelado (`nombre_snapshot`).
+5. **Paso 5: Asignación Comercial (Bolsa Común vs Transferencia):**
+   * *Caso A (Manual):* Dropdown en la Bolsa Común para asignar a un vendedor disponible. Pasa a Etapa 2 ("En Contacto").
+   * *Caso B (Automático):* Botón "Ejecutar Round-Robin" que reparte equitativamente entre vendedores con `participa_round_robin = true`.
+   * *Caso C (Reasignación):* Si el lead ya tiene vendedor, el botón manual se bloquea y se activa "Transferir Lead", exigiendo ingresar motivo de cambio y guardando la auditoría en `asignaciones_lead`.
+6. **Paso 6: Seguimiento Comercial en Tablero Kanban:**
+   * La tarjeta del lead se visualiza en la columna correspondiente.
+   * Pestaña "Bitácora": Campo de texto para registrar cada contacto telefónico o mensaje de WhatsApp (inserta en `bitacora`).
+   * Pestaña "Recordatorios": Selector de fecha y hora para agendar tareas pendientes (inserta en `recordatorios` con `completado = false`).
+7. **Paso 7: Avance a Promesa de Pago (Etapa 4):**
+   * Se arrastra la tarjeta a la columna "Promesa de Pago" cuando el prospecto confirma fecha estimada de depósito bancario.
+8. **Paso 8: Carga y Aprobación de Comprobantes de Pago (Tesorería):**
+   * Subida de archivo (PDF/imagen del voucher) indicando monto depositado y banco.
+   * El comprobante nace con `estado = 'PENDIENTE'` en `comprobantes_pago`.
+   * El Administrador o Coordinador visualiza el voucher y pulsa "Aprobar Pago" o "Rechazar Pago" (exigiendo motivo de rechazo si aplica).
+9. **Paso 9: Formalización de Matrícula (Cierre Ganado - Etapa 5):**
+   * Una vez aprobado el pago, se habilitan los campos académicos: Cédula de Identidad (`ci`), Fecha de Nacimiento (`fecha_nacimiento`) y Ciudad (`ciudad_expedido`).
+   * Clic en "Confirmar Matrícula": El lead avanza a Etapa 5 ("Matriculado"), se almacena el payload en `envios_matricula` y la tarjeta se bloquea contra modificaciones comerciales.
+10. **Paso 10: Descarte Comercial (Cierre Perdido - Etapa 6):**
+    * Si el prospecto rechaza la oferta, se arrastra a la columna "Perdido".
+    * La interfaz abre un **modal obligatorio** solicitando:
+      - Motivo del catálogo (`motivos_perdida`).
+      - Comentario explicativo (justificación comercial).
+    * Se actualiza `leads.id_motivo_perdida`, `leads.comentario_perdida` y se audita en la bitácora.
+11. **Paso 11: Auditoría Gerencial y Métricas (Dashboard):**
+    * Gráficos interactivos de embudo de conversión, porcentaje de éxito por canal de origen y efectividad por vendedor.
+
+---
+
+## 🧪 7. Batería de Pruebas y Casos de Test (Equivalencias entre 1P y 2P)
+
+En el 1P construimos una batería rigurosa de 18 pruebas automáticas (`TestRunner.java` y `TestProduccionLimpia.java`). En el 2P (Laravel) deben replicarse como **Feature Tests (PHPUnit / Pest)** o validarse en la interfaz:
+
+| # | Prueba Validada en 1P | Equivalencia en Sistema Web (Laravel / Vue) | Criterio de Aceptación (Éxito) |
+| :-: | :--- | :--- | :--- |
+| **T1** | **Normalización de caracteres y espacios** (`CommandParser`) | Sanitización en FormRequests y middlewares con `trim()` y soporte UTF-8 (`ñ`, tildes). | Nombres con tildes o espacios dobles se guardan limpios sin corromper la BD. |
+| **T2** | **Validación de Teléfonos Bolivianos** | Regla de validación personalizada (`App\Rules\TelefonoBolivianoRule`). | Acepta 8 dígitos (iniciados en 6 o 7) y 7 dígitos (fijos en 2, 3 o 4). Rechaza números que inicien en 8 o 1. |
+| **T3** | **Integridad de Catálogos Cerrados** | Reglas `exists:origenes_lead,id_origen` y `exists:profesiones,id_profesion`. | Impide inyectar orígenes o profesiones inexistentes desde selects manipulados. |
+| **T4** | **Control de Acceso RBAC por Rol** | Middleware de roles (`auth`, `role:admin`, `role:vendedor`) y Laravel Policies. | Vendedor recibe HTTP 403 Forbidden al intentar acceder a rutas de administración (`/usuarios`). |
+| **T5** | **Aislamiento de Cartera Comercial** | Policy `LeadPolicy::update(User $user, Lead $lead)`: solo el vendedor dueño o admin puede editar. | Vendedor no puede ver ni modificar los prospectos de otro vendedor. |
+| **T6** | **Bloqueo a Cuentas Inactivas** | Middleware de autenticación verifica `activo == true`. | Si `activo = false`, se rechaza el inicio de sesión con mensaje: *"Cuenta desactivada"*. |
+| **T7** | **Anti-Colisión en Asignación Manual** | Validación en `AsignacionService`: `if ($lead->id_vendedor !== null) throw Error`. | Impide asignar manualmente un lead que ya tiene vendedor (exige transferir). |
+| **T8** | **Transferencia Comercial Justificada** | FormRequest exige campo `motivo` (min: 5 caracteres) y verifica que el lead ya tuviera vendedor. | Se registra el traspaso en `asignaciones_lead` guardando vendedor anterior y nuevo. |
+| **T9** | **Round-Robin con Filtro de Participación** | Consulta `where('id_rol', 3)->where('activo', true)->where('participa_round_robin', true)`. | Si un vendedor tiene el switch de Round-Robin apagado, no recibe ningún lead en el reparto. |
+| **T10** | **Candado de Conversión a Matrícula** | Endpoint `POST /leads/{id}/matricular` valida que `comprobantes_pago` tenga `estado = 'APROBADO'`. | Falla con HTTP 422 si el voucher sigue en PENDIENTE o si faltan datos de CI/Fecha Nac. |
+| **T11** | **Descarte con Motivo Obligatorio** | Modal de pérdida exige `id_motivo_perdida` y `comentario_perdida`. | No permite mover a Etapa 6 sin registrar la causa formal del rechazo. |
+| **T12** | **Inmunidad a SQL Injection y Resiliencia** | Consultas con Eloquent ORM / PDO parametrizado y manejo de excepciones SQL. | Formularios inmunes a `' OR 1=1 --`. Si la BD se cae, se muestra vista `errors/500.blade.php` amigable sin trazas. |
+
+---
+
 ## 📌 Checklist de Ajustes Rápidos para Iniciar el 2P
 
 1. [ ] Conectar Laravel al PostgreSQL de cátedra (`DB_HOST=db.tecnoweb.org.bo`, `DB_PORT=5432`, `DB_DATABASE=db_grupo05sc`, `DB_USERNAME=grupo05sc`).
@@ -274,3 +367,5 @@ En el backend de Laravel (FormRequests) y en JavaScript (Vue/Blade):
 3. [ ] Crear el modelo `Usuario` apuntando a la tabla existente `usuarios` con `password_hash`.
 4. [ ] Verificar en el PUDS que todos los rombos de composición estén en **`leads`** y no en los hijos.
 5. [ ] Replicar las validaciones estrictas de teléfono boliviano y reglas de asignación en los FormRequests.
+6. [ ] Replicar el flujo comercial de 10 pasos en la navegación web y tablero Kanban.
+7. [ ] Implementar los tests automáticos o pruebas de aceptación basadas en la tabla de equivalencias T1-T12.
