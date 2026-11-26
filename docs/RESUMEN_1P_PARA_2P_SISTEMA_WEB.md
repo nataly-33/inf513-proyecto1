@@ -360,6 +360,167 @@ En el 1P construimos una batería rigurosa de 18 pruebas automáticas (`TestRunn
 
 ---
 
+## 📊 8. Catálogo Integral de Reportes y Dashboards Analíticos (De Email a la Web)
+
+En el 1P implementamos **5 reportes estadísticos y cuadros de mando** que fueron ampliamente elogiados por su estructura sobria y métricas claras. En el 2P (Sistema Web), estos reportes conformarán el **Módulo de Analítica y Business Intelligence (CU8 - Jael)**:
+
+---
+
+### 📈 Reporte 1: Embudo de Ventas General (`REPORTEEMBUDO[]`)
+* **Roles Permitidos (RBAC):** Administrador y Coordinador.
+* **Propósito Comercial:** Visualizar el volumen y la distribución porcentual de prospectos a lo largo de las 6 etapas del embudo para identificar cuellos de botella en la conversión.
+* **Consulta SQL Oficial (PostgreSQL):**
+  ```sql
+  SELECT 
+      ep.id_etapa,
+      ep.nombre AS etapa_nombre,
+      ep.orden,
+      COUNT(l.id_lead) AS total_leads,
+      ROUND(
+          (COUNT(l.id_lead) * 100.0 / NULLIF((SELECT COUNT(*) FROM public.leads), 0)), 
+          1
+      ) AS porcentaje
+  FROM public.etapas_pipeline ep
+  LEFT JOIN public.leads l ON ep.id_etapa = l.id_etapa
+  GROUP BY ep.id_etapa, ep.nombre, ep.orden
+  ORDER BY ep.orden ASC;
+  ```
+* **Presentación en Correo (1P):** Tabla corporativa con barras de caracteres ASCII progresivas (`[========       ] 54.3 %`).
+* **Implementación Recomendada en la Web (2P):**
+  * **Componente Visual:** Gráfico de Embudo (*Funnel Chart*) o Gráfico de Barras Horizontales con ApexCharts / Chart.js.
+  * **Tarjetas KPI:** 6 tarjetas superiores con el conteo de prospectos por etapa y badges de color oficial (Nuevo: Gris, Contacto: Celeste, Seguimiento: Azul, Promesa: Naranja, Matriculado: Verde, Perdido: Rojo).
+  * **Interactividad:** Al hacer clic en una barra del embudo, redirige a la vista de leads filtrada por esa etapa (`/leads?etapa=X`).
+
+---
+
+### 🏆 Reporte 2: Tasa Global de Conversión y Rendimiento Comercial (`REPORTECONVERSION[]`)
+* **Roles Permitidos (RBAC):** Administrador y Coordinador.
+* **Propósito Comercial:** Medir la efectividad global del CRM (% de prospectos convertidos a alumnos) y comparar el rendimiento individual de cada vendedor de la institución.
+* **Consultas SQL Oficiales (PostgreSQL):**
+  1. *Métricas Globales:*
+     ```sql
+     SELECT 
+         COUNT(*) AS total_leads,
+         COUNT(CASE WHEN id_etapa = 5 THEN 1 END) AS convertidos,
+         COUNT(CASE WHEN id_etapa = 6 THEN 1 END) AS perdidos,
+         COUNT(CASE WHEN id_etapa BETWEEN 1 AND 4 THEN 1 END) AS en_proceso,
+         ROUND((COUNT(CASE WHEN id_etapa = 5 THEN 1 END) * 100.0 / NULLIF(COUNT(*), 0)), 1) AS tasa_conversion,
+         ROUND((COUNT(CASE WHEN id_etapa = 6 THEN 1 END) * 100.0 / NULLIF(COUNT(*), 0)), 1) AS tasa_desercion
+     FROM public.leads;
+     ```
+  2. *Matriz por Vendedor:*
+     ```sql
+     SELECT 
+         u.id_usuario,
+         u.nombre_completo,
+         COUNT(l.id_lead) AS total_asignados,
+         COUNT(CASE WHEN l.id_etapa = 5 THEN 1 END) AS convertidos,
+         COUNT(CASE WHEN l.id_etapa = 6 THEN 1 END) AS perdidos,
+         COUNT(CASE WHEN l.id_etapa BETWEEN 1 AND 4 THEN 1 END) AS en_proceso,
+         ROUND((COUNT(CASE WHEN l.id_etapa = 5 THEN 1 END) * 100.0 / NULLIF(COUNT(l.id_lead), 0)), 1) AS tasa_conversion
+     FROM public.usuarios u
+     LEFT JOIN public.leads l ON u.id_usuario = l.id_vendedor
+     WHERE u.id_rol = 3 AND u.activo = true
+     GROUP BY u.id_usuario, u.nombre_completo
+     ORDER BY convertidos DESC, total_asignados DESC;
+     ```
+* **Presentación en Correo (1P):** Fila de 4 tarjetas numéricas ejecutivas (Total, En Proceso, Matriculados, Perdidos, % Conversión) + Tabla comparativa de vendedores con barra de progreso.
+* **Implementación Recomendada en la Web (2P):**
+  * **Tarjetas KPI Superiores:** Total Prospectos, En Proceso, Matriculados (con color `#1e7e34`), Perdidos (`#bd2130`) y Tasa Global de Conversión (ej. `25.0 %`).
+  * **Gráfico de Donut / Pastel:** Estado general de la cartera (En Proceso vs Ganados vs Perdidos).
+  * **Tabla de Rendimiento Comercial:** Ranking de vendedores con avatar, leads asignados, convertidos, perdidos, barra de progreso interactiva y porcentaje de éxito.
+
+---
+
+### 🌐 Reporte 3: Efectividad por Canal de Captación (`REPORTEORIGENES[]`)
+* **Roles Permitidos (RBAC):** Administrador y Coordinador.
+* **Propósito Comercial:** Evaluar el Retorno de Inversión (ROI) de los canales de marketing (Facebook, TikTok, Web, Ferias, WhatsApp, Referidos), identificando cuáles traen más volumen y cuáles generan más matrículas efectivas.
+* **Consulta SQL Oficial (PostgreSQL):**
+  ```sql
+  SELECT 
+      o.id_origen,
+      o.nombre AS origen_nombre,
+      COUNT(l.id_lead) AS total_leads,
+      COUNT(CASE WHEN l.id_etapa = 5 THEN 1 END) AS convertidos,
+      ROUND((COUNT(l.id_lead) * 100.0 / NULLIF((SELECT COUNT(*) FROM public.leads), 0)), 1) AS porcentaje_participacion,
+      ROUND((COUNT(CASE WHEN l.id_etapa = 5 THEN 1 END) * 100.0 / NULLIF(COUNT(l.id_lead), 0)), 1) AS tasa_conversion_canal
+  FROM public.origenes_lead o
+  LEFT JOIN public.leads l ON o.id_origen = l.id_origen
+  GROUP BY o.id_origen, o.nombre
+  ORDER BY total_leads DESC;
+  ```
+* **Presentación en Correo (1P):** Tabla con Origen, Volumen de Captación, % Participación en la torta, Matrículas Logradas y % de Conversión por canal.
+* **Implementación Recomendada en la Web (2P):**
+  * **Gráfico de Torta / Donut (Participación):** Porcentaje de leads aportados por cada canal de marketing.
+  * **Gráfico de Barras Comparativo (Volumen vs Conversión):** Barras azules para total captado y barras verdes para matriculados por canal.
+  * **Tabla con Ordenamiento:** Posibilidad de ordenar por mayor volumen o por mayor tasa de conversión.
+
+---
+
+### 🚫 Reporte 4: Causales de Pérdida y Deserción (`REPORTEMOTIVOSPERDIDA[]`)
+* **Roles Permitidos (RBAC):** Administrador y Coordinador.
+* **Propósito Comercial:** Analizar los motivos por los cuales los prospectos no se inscriben (precio elevado, falta de tiempo, ya no interesado, etc.) para ajustar la oferta académica o los planes de financiamiento.
+* **Consulta SQL Oficial (PostgreSQL):**
+  ```sql
+  SELECT 
+      mp.id_motivo,
+      mp.nombre AS motivo_nombre,
+      COUNT(l.id_lead) AS total_perdidos,
+      ROUND(
+          (COUNT(l.id_lead) * 100.0 / NULLIF((SELECT COUNT(*) FROM public.leads WHERE id_etapa = 6), 0)), 
+          1
+      ) AS porcentaje_desercion
+  FROM public.motivos_perdida mp
+  LEFT JOIN public.leads l ON mp.id_motivo = l.id_motivo_perdida AND l.id_etapa = 6
+  GROUP BY mp.id_motivo, mp.nombre
+  ORDER BY total_perdidos DESC;
+  ```
+* **Presentación en Correo (1P):** Encabezado con el total de leads descartados, tabla de frecuencias y barras porcentuales relativas al total de bajas.
+* **Implementación Recomendada en la Web (2P):**
+  * **Gráfico de Barras Horizontales (Top Causales):** Causas ordenadas de mayor a menor frecuencia para diagnóstico rápido.
+  * **Gráfico Radial / Polar:** Distribución de motivos de pérdida.
+  * **Acceso a Detalle:** Botón para ver los comentarios cualitativos ingresados por los vendedores en `leads.comentario_perdida`.
+
+---
+
+### 👤 Reporte 5: Panel de Control del Vendedor (`DASHBOARDVENDEDOR[]`)
+* **Roles Permitidos (RBAC):** Vendedor (ve sus datos personales) y Administrador (puede consultar el panel de cualquier vendedor).
+* **Propósito Comercial:** Servir de pantalla de inicio (*Home Dashboard*) para el ejecutivo de ventas al iniciar sesión en el CRM, resumiendo sus tareas pendientes y su productividad.
+* **Consultas SQL Oficiales (PostgreSQL):**
+  1. *Cartera del Vendedor:*
+     ```sql
+     SELECT 
+         COUNT(l.id_lead) AS total_cartera,
+         COUNT(CASE WHEN l.id_etapa BETWEEN 1 AND 4 THEN 1 END) AS activos,
+         COUNT(CASE WHEN l.id_etapa = 5 THEN 1 END) AS convertidos,
+         COUNT(CASE WHEN l.id_etapa = 6 THEN 1 END) AS perdidos,
+         ROUND((COUNT(CASE WHEN l.id_etapa = 5 THEN 1 END) * 100.0 / NULLIF(COUNT(l.id_lead), 0)), 1) AS tasa_conversion
+     FROM public.leads l
+     WHERE l.id_vendedor = :id_vendedor;
+     ```
+  2. *Recordatorios Pendientes del Vendedor:*
+     ```sql
+     SELECT COUNT(*) AS tareas_pendientes 
+     FROM public.recordatorios 
+     WHERE id_vendedor = :id_vendedor AND completado = false;
+     ```
+  3. *Oportunidades en Bolsa Común:*
+     ```sql
+     SELECT COUNT(*) AS disponibles_bolsa 
+     FROM public.leads 
+     WHERE id_vendedor IS NULL AND id_etapa NOT IN (5, 6);
+     ```
+* **Presentación en Correo (1P):** Ficha ejecutiva con Total en Cartera, Activos, Matriculados, Perdidos, Tasa de Conversión, Tareas Pendientes y Prospectos disponibles en Bolsa Común para tomar.
+* **Implementación Recomendada en la Web (2P):**
+  * **Widgets de Inicio del Vendedor:**
+    * 🗂️ **Mi Cartera Total** (Leads asignados a su cuenta).
+    * 🔥 **Prospectos Calientes en Seguimiento** (Etapas 2 a 4).
+    * 🎓 **Mis Alumnos Matriculados** (Logros comerciales).
+    * ⏰ **Mis Recordatorios de Hoy** (Widget interactivo con checklist de llamadas y citas).
+    * 📥 **Acceso Directo a Bolsa Común** (Notificación: *"Hay X prospectos esperando asignación"*).
+
+---
+
 ## 📌 Checklist de Ajustes Rápidos para Iniciar el 2P
 
 1. [ ] Conectar Laravel al PostgreSQL de cátedra (`DB_HOST=db.tecnoweb.org.bo`, `DB_PORT=5432`, `DB_DATABASE=db_grupo05sc`, `DB_USERNAME=grupo05sc`).
